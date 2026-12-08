@@ -55,3 +55,58 @@ ggplot(validation, aes(lambda, rmse, color = method)) +
 lam_lasso <- grid[which.min(validation$rmse[validation$method == "Lasso"])]
 lam_ridge <- grid[which.min(validation$rmse[validation$method == "Ridge"])]
 c(lasso = lam_lasso, ridge = lam_ridge)
+
+# 2.3 Which variables does the lasso select?
+first <- fm_u$date < as.Date("1989-12-01")
+b <- coef(glmnet(X[first, ], y[first], alpha = 1, lambda = grid), s = lam_lasso)
+kept <- tibble(series = rownames(b), beta = b[, 1]) |>
+  filter(series != "(Intercept)", beta != 0) |>
+  arrange(desc(abs(beta)))
+kept
+nrow(kept)
+
+# 2.4 The horse race
+origins <- which(fm_u$date >= as.Date("1989-12-01"))
+own <- X[, "UNRATE"]
+e_ar <- e_ridge <- e_lasso <- n_kept <- numeric(length(origins))
+
+for (j in seq_along(origins)) {
+  T <- origins[j]
+  tr <- 1:(T - 1)
+  e_ar[j] <- y[T] - sum(coef(lm(y[tr] ~ own[tr])) * c(1, own[T]))
+  f_r <- glmnet(X[tr, ], y[tr], alpha = 0, lambda = grid)
+  f_l <- glmnet(X[tr, ], y[tr], alpha = 1, lambda = grid)
+  e_ridge[j] <- y[T] - predict(f_r, X[T, ], s = lam_ridge)
+  e_lasso[j] <- y[T] - predict(f_l, X[T, ], s = lam_lasso)
+  n_kept[j] <- sum(coef(f_l, s = lam_lasso)[-1] != 0)
+}
+
+unrate_results <- tibble(
+  Model = c("AR(1)", "Ridge", "Lasso"),
+  RMSE = sqrt(c(mean(e_ar^2), mean(e_ridge^2), mean(e_lasso^2))),
+  MAE = c(mean(abs(e_ar)), mean(abs(e_ridge)), mean(abs(e_lasso))))
+unrate_results
+
+# 2.4a number of forecasts and % RMSE reduction vs AR(1)
+length(origins)
+100 * (1 - unrate_results$RMSE / unrate_results$RMSE[1])
+
+# 2.4b Diebold-Mariano test
+dm_lasso <- forecast::dm.test(e_ar, e_lasso, h = 1, power = 2)
+dm_lasso
+
+# 2.4c number of series kept by the lasso over time
+nkept_df <- tibble(date = fm_u$date[origins], n_kept = n_kept)
+ggplot(nkept_df, aes(date, n_kept)) +
+  geom_line() +
+  labs(title = "Number of series kept by the lasso in each training sample",
+       x = "Forecast origin", y = "Series with nonzero parameter") +
+  theme_minimal()
+
+# Save Part 2 results for the write-up
+saveRDS(list(validation = validation, lam_lasso = lam_lasso, lam_ridge = lam_ridge,
+             mean_train = mean(y_train), mean_val = mean(y_val),
+             kept = kept, unrate_results = unrate_results, n_fc = length(origins),
+             e_ar = e_ar, e_ridge = e_ridge, e_lasso = e_lasso, dm_lasso = dm_lasso,
+             nkept_df = nkept_df),
+        "results/part2.rds")

@@ -55,4 +55,3 @@ ggplot(validation, aes(lambda, rmse, color = method)) +
 lam_lasso <- grid[which.min(validation$rmse[validation$method == "Lasso"])]
 lam_ridge <- grid[which.min(validation$rmse[validation$method == "Ridge"])]
 c(lasso = lam_lasso, ridge = lam_ridge)
-
